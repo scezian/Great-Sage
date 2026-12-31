@@ -1233,9 +1233,27 @@ def _fwn_session() -> requests.Session:
 _libread_scraper = _fwn_session   # alias; callers updated below
 
 
+def _rr_get(url: str, params: dict | None = None, timeout: int = 10) -> requests.Response:
+    """Royal Road returns 403 to Python HTTP clients, so fetch with system curl."""
+    import subprocess
+    from urllib.parse import urlencode
+    if params:
+        url = f"{url}?{urlencode(params)}"
+    ua = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
+    out = subprocess.run(
+        ["curl", "-sS", "-L", "--compressed", "-m", str(timeout), "-A", ua,
+         "-w", "\\n%{http_code}", url],
+        capture_output=True, check=True,
+    ).stdout
+    body, _, code = out.rpartition(b"\n")
+    r = requests.Response()
+    r._content, r.status_code, r.url, r.encoding = body, int(code), url, "utf-8"
+    return r
+
+
 def fetch_royalroad_trending(page: int = 1) -> list[BookItem]:
     s    = _session()
-    r    = s.get(f"{RR_BASE}/fictions/trending", params={"page": page}, timeout=10)
+    r    = _rr_get(f"{RR_BASE}/fictions/trending", params={"page": page})
     r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
     items = []
@@ -1261,7 +1279,7 @@ def fetch_royalroad_trending(page: int = 1) -> list[BookItem]:
 
 def fetch_royalroad_best_rated(page: int = 1) -> list[BookItem]:
     s    = _session()
-    r    = s.get(f"{RR_BASE}/fictions/best-rated", params={"page": page}, timeout=10)
+    r    = _rr_get(f"{RR_BASE}/fictions/best-rated", params={"page": page})
     r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
     items = []
@@ -1445,7 +1463,7 @@ def fetch_gutenberg_detail(url: str) -> dict:
 
 def search_royalroad(query: str, page: int = 1) -> list[BookItem]:
     s    = _session()
-    r    = s.get(f"{RR_BASE}/fictions/search", params={"title": query, "page": page}, timeout=10)
+    r    = _rr_get(f"{RR_BASE}/fictions/search", params={"title": query, "page": page})
     r.raise_for_status()
     soup = BeautifulSoup(r.text, "html.parser")
     items = []
@@ -3614,8 +3632,8 @@ class PreviewWorker(QThread):
     error = pyqtSignal(str)
 
     MAX_CHAPTERS   = 25
-    MAX_CH_CHARS   = 1500   # cap per chapter
-    MAX_TOTAL_CHARS = 40_000  # hard total cap (well under Groq context limit)
+    MAX_CH_CHARS   = 12_000
+    MAX_TOTAL_CHARS = 300_000
 
     SYSTEM_PROMPT = (
         "You are a book analyst. Given the first chapters of a web novel, "
@@ -3633,6 +3651,9 @@ class PreviewWorker(QThread):
     def __init__(self, book_title: str, parent=None):
         super().__init__(parent)
         self._title = book_title
+        from PyQt6.QtWidgets import QApplication
+        self._force = bool(QApplication.keyboardModifiers()
+                           & Qt.KeyboardModifier.ShiftModifier)
 
     def _apply_settings(self, mod):
         try:
@@ -3699,32 +3720,60 @@ class PreviewWorker(QThread):
             self.error.emit("No chapter text found for this book.")
             return
 
-        try:
-            from great_sage_core import sage_mod as _sm
-            smod, serr = _sm()
-            if serr or not smod:
-                self.error.emit(f"Sage unavailable: {serr or 'not loaded'}")
-                return
-        except Exception as e:
-            self.error.emit(f"Sage import error: {e}")
-            return
+        import hashlib, json
+        conf  = Path.home() / ".config" / "great_sage"
+        cache = conf / "previews" / (hashlib.md5(self._title.encode()).hexdigest() + ".json")
+        stamp = hashlib.md5((self.SYSTEM_PROMPT + chapter_text).encode()).hexdigest()
 
-        self._apply_settings(smod)
+        if not self._force:
+            try:
+                saved = json.loads(cache.read_text(encoding="utf-8"))
+                if saved["stamp"] == stamp:
+                    self.done.emit(saved["report"])
+                    return
+            except Exception:
+                pass
+
+        try:
+            key = (conf / "gemini_key").read_text(encoding="utf-8").strip()
+        except OSError:
+            key = ""
+        if not key:
+            self.error.emit("No Gemini key saved.")
+            return
 
         prompt = (
             f"Book title: {self._title}\n\n"
             f"--- CHAPTER TEXT START ---\n{chapter_text}\n--- CHAPTER TEXT END ---\n\n"
             f"Write the structured preview report now."
         )
-
         try:
-            resp, err = smod.groq_chat(prompt, system=self.SYSTEM_PROMPT)
-            if err:
-                self.error.emit(err)
-            else:
-                self.done.emit(resp.strip())
+            r = requests.post(
+                "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+                headers={"Authorization": f"Bearer {key}"},
+                json={"model": "gemini-3.1-flash-lite", "max_tokens": 4096,
+                      "messages": [{"role": "system", "content": self.SYSTEM_PROMPT},
+                                   {"role": "user", "content": prompt}]},
+                timeout=120)
+            if r.status_code == 429:
+                self.error.emit("Gemini limit reached. Try again later.")
+                return
+            if r.status_code != 200:
+                self.error.emit(f"Gemini error {r.status_code}: {r.text[:200]}")
+                return
+            report = r.json()["choices"][0]["message"]["content"].strip()
         except Exception as e:
             self.error.emit(str(e))
+            return
+
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"stamp": stamp, "report": report}), encoding="utf-8")
+            os.replace(tmp, cache)
+        except OSError:
+            pass
+        self.done.emit(report)
 
 
 class ReaderSageWorker(QThread):
@@ -5382,7 +5431,6 @@ class LegionPage(QWidget):
             # Page 1: all sources merged
             tasks = [
                 ("royalroad", lambda p=p: fetch_royalroad_trending(p)),
-                ("libread",   lambda p=p: fetch_libread_popular(p)),
                 ("gutenberg", lambda p=p: fetch_gutenberg_popular(p)),
             ]
             if source_filter > 0:
@@ -5393,7 +5441,11 @@ class LegionPage(QWidget):
             tasks = [("royalroad", lambda p=p: fetch_royalroad_best_rated(p))]
 
         self._pending  = len(tasks)
+        self._failed: list[str] = []
         self._all_books: list[BookItem] = []
+        if not tasks:
+            self._grid.set_books([])
+            self._status_bar.setText("No Discover listing for this source. Use search.")
 
         for key, task in tasks:
             w = FetchWorker(task)
@@ -5427,41 +5479,45 @@ class LegionPage(QWidget):
     def _on_trending_batch(self, items: list[BookItem]):
         self._all_books.extend(items)
         self._pending -= 1
-        query = self._search_box.text().strip()
-        if self._pending <= 0:
-            # Deduplicate by URL, then by normalised title as fallback
-            seen_urls   = set()
-            seen_titles = set()
-            deduped     = []
-            for b in self._all_books:
-                url_key   = b.url.strip().rstrip("/").lower()
-                title_key = b.title.strip().lower()
-                if url_key in seen_urls or title_key in seen_titles:
-                    continue
-                seen_urls.add(url_key)
-                seen_titles.add(title_key)
-                deduped.append(b)
-
-            if query:
-                q_words = query.lower().split()
-                ranked  = [b for b in deduped
-                           if all(w in b.title.lower() for w in q_words)]
-                ranked.sort(key=lambda b: _title_score(b.title, query), reverse=True)
-                self._grid.set_books(ranked)
-                self._status_bar.setText(f"{len(ranked)} results")
-            else:
-                self._grid.set_books(deduped)
-                self._status_bar.setText(f"{len(deduped)} titles loaded")
-            self._section_label.setText(
-                "TRENDING" if not query else "RESULTS FOR  " + query.upper())
-        else:
-            if not query:
-                self._grid.add_books(items)
-            self._status_bar.setText(f"Loading… ({len(self._all_books)} so far)")
+        self._render_batches()
 
     def _on_fetch_error(self, source: str, err: str):
         self._pending -= 1
-        self._status_bar.setText(f"Error loading {source}: {err[:60]}")
+        self._failed.append(source)
+        __import__("logging").getLogger("great_sage.legion").warning("discover source %s failed: %s", source, err)
+        self._render_batches()
+
+    def _render_batches(self):
+        """Draw what has arrived so far; called after every success or failure."""
+        query = self._search_box.text().strip()
+        done  = self._pending <= 0
+
+        # Deduplicate by URL, then by normalised title as fallback
+        seen_urls, seen_titles, books = set(), set(), []
+        for b in self._all_books:
+            url_key   = b.url.strip().rstrip("/").lower()
+            title_key = b.title.strip().lower()
+            if url_key in seen_urls or title_key in seen_titles:
+                continue
+            seen_urls.add(url_key)
+            seen_titles.add(title_key)
+            books.append(b)
+
+        if query:
+            books.sort(key=lambda b: _title_score(b.title, query), reverse=True)
+
+        # Keep the skeletons until there is something to show
+        if books or done:
+            self._grid.set_books(books)
+        self._section_label.setText(
+            "TRENDING" if not query else "RESULTS FOR  " + query.upper())
+
+        status = f"{len(books)} {'results' if query else 'titles loaded'}"
+        if not done:
+            status = f"Loading… ({len(books)} so far)"
+        if self._failed:
+            status += f"  ·  unavailable: {', '.join(self._failed)}"
+        self._status_bar.setText(status)
 
     # ── Search ────────────────────────────────────────────────────────────────
 
@@ -5497,6 +5553,7 @@ class LegionPage(QWidget):
             tasks.append(("gutenberg", lambda q=query, p=p: search_gutenberg(q, p)))
 
         self._pending = len(tasks)
+        self._failed: list[str] = []
         self._all_books = []
         for key, task in tasks:
             w = FetchWorker(task)

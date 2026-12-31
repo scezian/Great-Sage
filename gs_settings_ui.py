@@ -325,25 +325,32 @@ class SettingsPage(QWidget):
 
         # ── Panel 0: API Keys ─────────────────────────────────────────────────
         p0_scroll, p0 = _panel_scroll()
-        p0.addWidget(_section_lbl("GROQ API  —  USED BY SAGE"))
+        p0.addWidget(_section_lbl("GROQ API"))
         gf0 = QFormLayout()
         gf0.setSpacing(10)
         gf0.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
         self.key_edit = QLineEdit()
         self.key_edit.setPlaceholderText("gsk_...")
         self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.model_edit = QLineEdit()
-        self.model_edit.setPlaceholderText("llama-3.3-70b-versatile")
-        for field in (self.key_edit, self.model_edit):
+        for field in (self.key_edit,):
             field.setStyleSheet(
                 f"QLineEdit{{background:#1a1a28;border:1px solid #2a2a3a;"
                 f"border-radius:4px;color:{TEXT};font-size:14px;padding:7px 10px;}}"
                 f"QLineEdit:focus{{border-color:{ACCENT}44;}}")
         gf0.addRow(_field_label("API KEY"), self.key_edit)
-        gf0.addRow(_field_label("MODEL"),   self.model_edit)
         p0.addLayout(gf0)
         p0.addWidget(_divider())
-        p0.addWidget(_section_lbl("TMDB API  —  SHOW & MOVIE METADATA"))
+        p0.addWidget(_section_lbl("GEMINI API"))
+        gfg = QFormLayout()
+        gfg.setSpacing(10)
+        self.gemini_edit = QLineEdit()
+        self.gemini_edit.setPlaceholderText("Paste Gemini API key")
+        self.gemini_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.gemini_edit.setStyleSheet(self.key_edit.styleSheet())
+        gfg.addRow(_field_label("API KEY"), self.gemini_edit)
+        p0.addLayout(gfg)
+        p0.addWidget(_divider())
+        p0.addWidget(_section_lbl("TMDB API"))
         gf1 = QFormLayout()
         gf1.setSpacing(10)
         gf1.setLabelAlignment(Qt.AlignmentFlag.AlignLeft)
@@ -356,7 +363,6 @@ class SettingsPage(QWidget):
             f"QLineEdit:focus{{border-color:{ACCENT}44;}}")
         gf1.addRow(_field_label("API KEY"), self.tmdb_key_edit)
         p0.addLayout(gf1)
-        p0.addWidget(_hint("Free tier is sufficient. Without a key, metadata fallback is disabled."))
         p0.addSpacing(8)
         p0.addWidget(_save_btn())
         p0.addStretch()
@@ -593,34 +599,32 @@ class SettingsPage(QWidget):
                             if v and v != "active_model": saved_model = v
                 except Exception: pass
         if saved_key:   self.key_edit.setText(saved_key)
-        if saved_model: self.model_edit.setText(saved_model)
-        else:           self.model_edit.setText("llama-3.3-70b-versatile")
+        try:
+            with open(os.path.expanduser("~/.config/great_sage/gemini_key")) as fh:
+                self.gemini_edit.setText(fh.read().strip())
+        except OSError:
+            pass
         self.tmdb_key_edit.setText(settings.get("tmdb_api_key", ""))
         self.dl_edit.setText(settings.get("download_dir", os.path.expanduser("~/Videos")))
 
     def _save(self):
         new_key   = self.key_edit.text().strip()
-        new_model = self.model_edit.text().strip() or "llama-3.3-70b-versatile"
         md = matrix_data()
         md.setdefault("settings", {})
         if new_key:   md["settings"]["groq_api_key"] = new_key
-        if new_model: md["settings"]["groq_model"]   = new_model
+        md["settings"].pop("groq_model", None)
+        gkey = self.gemini_edit.text().strip()
+        if gkey:
+            gpath = os.path.expanduser("~/.config/great_sage/gemini_key")
+            os.makedirs(os.path.dirname(gpath), exist_ok=True)
+            with open(gpath, "w") as fh:
+                os.chmod(gpath, 0o600)
+                fh.write(gkey)
         new_tmdb_key = self.tmdb_key_edit.text().strip()
         if new_tmdb_key:
             md["settings"]["tmdb_api_key"] = new_tmdb_key
         md["settings"]["download_dir"]  = self.dl_edit.text()
         save_json(MATRIX_PROGRESS, md)
-        # Also patch sage.py with robust regex (handles trailing comments)
-        sage_path = SCRIPT_DIR/"sage.py"
-        if new_key and sage_path.exists():
-            try:
-                txt = sage_path.read_text()
-                txt = re.sub(r'GROQ_API_KEY\s*=\s*["\'][^"\']*["\'][^\n]*',
-                             f'GROQ_API_KEY = "{new_key}"', txt)
-                txt = re.sub(r'GROQ_MODEL\s*=\s*["\'][^"\']*["\'][^\n]*',
-                             f'GROQ_MODEL = "{new_model}"', txt)
-                sage_path.write_text(txt)
-            except Exception: pass
         reload_module("sage")
         QMessageBox.information(self, "Saved", "Settings saved.")
 
