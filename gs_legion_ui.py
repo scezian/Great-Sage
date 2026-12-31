@@ -3988,86 +3988,53 @@ class ChapterListDrawer(QFrame):
         self.hide()
 
     def _build(self):
+        self.setFixedWidth(340)
+        self.setStyleSheet(
+            f"QFrame#ChapterDrawer{{background:#12111A; border-left:2px solid {ACCENT};}}"
+            f"QLabel{{background:transparent; border:none;}}")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 12, 16, 12)
-        lay.setSpacing(8)
+        lay.setContentsMargins(24, 22, 18, 18)
+        lay.setSpacing(12)
 
-        # ── Header row ────────────────────────────────────────────────────────
-        hdr = QHBoxLayout()
-        hdr.setSpacing(8)
+        title = QLabel("Chapters")
+        title.setStyleSheet(f"color:{TEXT}; font-size:22px; font-family:{FONT_BODY};")
+        lay.addWidget(title)
 
-        title_lbl = QLabel("CHAPTERS")
-        title_lbl.setStyleSheet(
-            f"color:{MUTED}; font-size:13px; letter-spacing:2px; background:transparent;")
-        hdr.addWidget(title_lbl)
-
-        hdr.addStretch()
-
-        # Chapter jump input
         self._jump_input = QLineEdit()
-        self._jump_input.setPlaceholderText("Go to chapter…")
-        self._jump_input.setFixedWidth(140)
-        self._jump_input.setFixedHeight(26)
+        self._jump_input.setPlaceholderText("Go to chapter number\u2026")
+        self._jump_input.setFixedHeight(40)
         self._jump_input.setStyleSheet(
-            f"QLineEdit{{background:{BG3}; border:1px solid {BORDER2}; "
-            f"border-radius:3px; color:{TEXT}; font-size:13px; padding:0 8px;}}"
+            f"QLineEdit{{background:{BG3}; border:2px solid {BORDER2}; "
+            f"border-radius:10px; color:{TEXT}; font-size:14px; padding:0 12px;}}"
             f"QLineEdit:focus{{border-color:{ACCENT};}}")
         self._jump_input.returnPressed.connect(self._on_jump)
-        hdr.addWidget(self._jump_input)
+        lay.addWidget(self._jump_input)
 
-        jump_btn = QPushButton("Jump")
-        jump_btn.setFixedSize(50, 26)
-        jump_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        jump_btn.setStyleSheet(
-            f"QPushButton{{background:{BG3}; border:1px solid {BORDER2}; "
-            f"color:{TEXT2}; border-radius:3px; font-size:12px;}}"
-            f"QPushButton:hover{{border-color:{ACCENT}; color:{ACCENT};}}")
-        jump_btn.clicked.connect(self._on_jump)
-        hdr.addWidget(jump_btn)
-
-        close_btn = QPushButton("✕")
-        close_btn.setFixedSize(26, 26)
-        close_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        close_btn.setStyleSheet(
-            f"QPushButton{{background:transparent; border:none; "
-            f"color:{MUTED}; font-size:14px;}}"
-            f"QPushButton:hover{{color:{TEXT};}}")
-        close_btn.clicked.connect(self.hide)
-        hdr.addWidget(close_btn)
-
-        lay.addLayout(hdr)
-
-        # ── Chapter list ──────────────────────────────────────────────────────
         self._list = QListWidget()
+        self._list.setWordWrap(True)
+        self._list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._list.setStyleSheet(
-            f"QListWidget{{"
-            f"  background:{BG3}; border:1px solid {BORDER}; border-radius:4px;"
-            f"  color:{TEXT2}; font-size:13px; outline:none;"
-            f"}}"
-            f"QListWidget::item{{"
-            f"  padding:6px 10px; border-bottom:1px solid {BORDER};"
-            f"}}"
-            f"QListWidget::item:hover{{"
-            f"  background:#1A1628; color:{TEXT};"
-            f"}}"
-            f"QListWidget::item:selected{{"
-            f"  background:#1E1040; color:{ACCENT}; border-left:2px solid {ACCENT};"
-            f"}}"
-            f"QScrollBar:vertical{{background:{BG2}; width:6px; border:none; margin:0;}}"
+            f"QListWidget{{background:transparent; border:none; color:{TEXT2}; "
+            f"font-size:13px; outline:none;}}"
+            f"QListWidget::item{{background:{BG3}; border:2px solid {BORDER2}; "
+            f"border-radius:10px; padding:9px 12px; margin:0 6px 8px 0;}}"
+            f"QListWidget::item:hover{{border-color:{TEXT2}; color:{TEXT};}}"
+            f"QListWidget::item:selected{{border-color:{ACCENT}; color:{ACCENT};}}"
+            f"QScrollBar:vertical{{background:transparent; width:6px; border:none;}}"
             f"QScrollBar::handle:vertical{{background:{BORDER2}; border-radius:3px; min-height:30px;}}"
-            f"QScrollBar::handle:vertical:hover{{background:{ACCENT};}}"
-            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical{{height:0;}}"
-        )
+            f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical{{height:0;}}")
         self._list.itemClicked.connect(self._on_item_clicked)
-        lay.addWidget(self._list)
+        from PyQt6.QtWidgets import QScroller
+        QScroller.grabGesture(self._list.viewport(),
+                              QScroller.ScrollerGestureType.TouchGesture)
+        lay.addWidget(self._list, 1)
 
-        # ── Chapter count label ───────────────────────────────────────────────
         self._count_lbl = QLabel()
         self._count_lbl.setStyleSheet(
-            f"color:{MUTED}; font-size:13px; letter-spacing:1px; background:transparent;")
+            f"color:{MUTED}; font-size:12px; letter-spacing:1px;")
         lay.addWidget(self._count_lbl)
 
-    # ── Public API ─────────────────────────────────────────────────────────────
+    # ── Public API ──
 
     def set_book(self, book_title: str, txt_path: str, current_chapter: int = 0):
         """Set the book and rebuild the chapter list."""
@@ -4111,7 +4078,8 @@ class ChapterListDrawer(QFrame):
         self._list.clear()
 
         for num, title in self._chapters:
-            item = QListWidgetItem(f"Chapter {num}  —  {title}" if title else f"Chapter {num}")
+            name = re.sub(rf"^Chapter\s+{num}\b\s*[:\-]?\s*", "", title, flags=re.IGNORECASE)
+            item = QListWidgetItem(f"{num}  ·  {name}" if name else f"Chapter {num}")
             item.setData(Qt.ItemDataRole.UserRole, num)
             self._list.addItem(item)
 
@@ -4205,6 +4173,8 @@ class ReaderPanel(QWidget):
         self._build()
         self._chapter_drawer = ChapterListDrawer(self)
         self._chapter_drawer.chapter_selected.connect(self._load_chapter)
+        self._sidebar.parentWidget().layout().addWidget(self._chapter_drawer)
+        self._chapter_drawer.installEventFilter(self)
         # Flush any pending debounced scroll save on app quit — closing the
         # whole window (instead of using in-reader "← Back") never hits
         # _on_close, so without this a save mid-debounce-window is lost.
@@ -4242,35 +4212,16 @@ class ReaderPanel(QWidget):
         self._chapter_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bar_lay.addWidget(self._chapter_title, 1)
 
-        # Font size controls
-        font_lbl = QLabel("A")
-        font_lbl.setStyleSheet(f"color:{MUTED}; font-size:12px; background:transparent;")
-        bar_lay.addWidget(font_lbl)
-
-        self._font_dec = QPushButton("−")
-        self._font_dec.setFixedSize(28, 28)
-        self._font_dec.setCursor(Qt.CursorShape.PointingHandCursor)
-        _font_btn_ss = (
+        gear = QPushButton("\u2699")
+        gear.setFixedSize(36, 32)
+        gear.setCursor(Qt.CursorShape.PointingHandCursor)
+        gear.setStyleSheet(
             f"QPushButton{{background:{BG3}; border:1px solid {BORDER}; "
-            f"color:{TEXT2}; border-radius:4px; font-size:16px; padding:0;}}"
+            f"color:{TEXT2}; border-radius:4px; font-size:18px; padding:0;}}"
             f"QPushButton:hover{{border-color:{ACCENT}; color:{ACCENT};}}")
-        self._font_dec.setStyleSheet(_font_btn_ss)
-        self._font_dec.clicked.connect(self._decrease_font)
-        bar_lay.addWidget(self._font_dec)
-
-        self._font_lbl = QLabel(str(self._font_size))
-        self._font_lbl.setFixedWidth(28)
-        self._font_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._font_lbl.setStyleSheet(
-            f"color:{TEXT2}; font-size:13px; background:transparent;")
-        bar_lay.addWidget(self._font_lbl)
-
-        self._font_inc = QPushButton("+")
-        self._font_inc.setFixedSize(28, 28)
-        self._font_inc.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._font_inc.setStyleSheet(_font_btn_ss)
-        self._font_inc.clicked.connect(self._increase_font)
-        bar_lay.addWidget(self._font_inc)
+        gear.clicked.connect(lambda: self._show_settings(gear))
+        bar_lay.addWidget(gear)
+        self._build_settings_popup()
 
         # Sage toggle button
         self._sage_toggle_btn = QPushButton("✦ Sage")
@@ -4288,6 +4239,17 @@ class ReaderPanel(QWidget):
         bar_lay.addWidget(self._sage_toggle_btn)
 
         root.addWidget(bar)
+        self._bar = bar
+
+        from PyQt6.QtWidgets import QProgressBar
+        self._progress = QProgressBar()
+        self._progress.setFixedHeight(3)
+        self._progress.setTextVisible(False)
+        self._progress.setRange(0, 1000)
+        self._progress.setStyleSheet(
+            f"QProgressBar{{background:{BG2}; border:none;}}"
+            f"QProgressBar::chunk{{background:{ACCENT};}}")
+        root.addWidget(self._progress)
 
         # ── Horizontal body (reading area + sidebar) ──────────────────────────
         body = QWidget()
@@ -4317,6 +4279,14 @@ class ReaderPanel(QWidget):
         self._text.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self._apply_font()
         body_lay.addWidget(self._text, 1)
+        from PyQt6.QtWidgets import QScroller
+        QScroller.grabGesture(self._text.viewport(),
+                              QScroller.ScrollerGestureType.TouchGesture)
+        self._focus, self._focus_hidden, self._press = False, [], None
+        self._text.viewport().installEventFilter(self)
+        sbar = self._text.verticalScrollBar()
+        sbar.valueChanged.connect(self._update_progress)
+        sbar.rangeChanged.connect(self._update_progress)
 
         # ── Sage sidebar ──────────────────────────────────────────────────────
         self._sidebar = QFrame()
@@ -4441,6 +4411,7 @@ class ReaderPanel(QWidget):
         sb.addWidget(self._sage_status)
 
         body_lay.addWidget(self._sidebar)
+        body_lay.addWidget(self._settings_popup)
         root.addWidget(body, 1)
 
         # ── Loading overlay ────────────────────────────────────────────────────
@@ -4513,21 +4484,239 @@ class ReaderPanel(QWidget):
         nav_lay.addWidget(self._next_btn)
 
         root.addWidget(nav)
+        self._nav = nav
+
+        nav_lay.removeWidget(self._chapters_btn)
+        bar_lay.insertWidget(bar_lay.indexOf(gear), self._chapters_btn)
+        nav_lay.removeWidget(self._nav_label)
+        bar.setFixedHeight(48)
+        at = bar_lay.indexOf(self._chapter_title)
+        bar_lay.removeWidget(self._chapter_title)
+        titles = QVBoxLayout()
+        titles.setSpacing(3)
+        titles.addStretch()
+        self._nav_label.hide()
+        titles.addWidget(self._chapter_title)
+        titles.addStretch()
+        bar_lay.insertLayout(at, titles, 1)
+        self._nav_label.setStyleSheet(
+            f"color:{ACCENT}; font-size:11px; letter-spacing:2px; "
+            f"background:transparent; border:none;")
+        self._chapter_title.setStyleSheet(
+            f"color:{TEXT}; font-size:15px; letter-spacing:1px; "
+            f"background:transparent; border:none;")
 
     # ── Font ──────────────────────────────────────────────────────────────────
 
+    THEMES = {
+        "Black": ("#0C0C0E", "#E8E4DC"),
+        "Grey":  ("#2B2B30", "#E4E2DC"),
+        "Sepia": ("#F1E7D0", "#3E3226"),
+        "Light": ("#FAFAF7", "#1E1E22"),
+    }
+
+    def _colors(self):
+        return self.THEMES.get(self._settings.get("theme"), self.THEMES["Black"])
+
+    def _family(self):
+        return "'Noto Sans', sans-serif" if self._settings.get("family") == "Sans" else FONT_BODY
+
+    def _build_settings_popup(self):
+        pop = QFrame(self)
+        pop.setObjectName("readerSettings")
+        pop.setFixedWidth(340)
+        pop.setStyleSheet(
+            f"QFrame#readerSettings{{background:#12111A; border-left:2px solid {ACCENT};}}"
+            f"QLabel{{background:transparent; border:none;}}")
+        col = QVBoxLayout(pop)
+        col.setContentsMargins(24, 22, 24, 22)
+        col.setSpacing(10)
+
+        def heading(text):
+            lbl = QLabel(text)
+            lbl.setStyleSheet(
+                f"color:{ACCENT}; font-size:11px; letter-spacing:3px; font-weight:bold;")
+            col.addSpacing(12)
+            col.addWidget(lbl)
+
+        title = QLabel("Reading")
+        title.setStyleSheet(f"color:{TEXT}; font-size:22px; font-family:{FONT_BODY};")
+        col.addWidget(title)
+
+        heading("TEXT SIZE")
+        row = QHBoxLayout()
+        self._font_dec, self._font_inc = QPushButton("A\u2212"), QPushButton("A+")
+        self._font_lbl = QLabel(str(self._font_size))
+        self._font_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._font_lbl.setStyleSheet(f"color:{TEXT}; font-size:22px;")
+        for btn in (self._font_dec, self._font_inc):
+            btn.setFixedSize(64, 44)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(
+                f"QPushButton{{background:{BG3}; border:1px solid {BORDER2}; "
+                f"color:{TEXT}; border-radius:22px; font-size:16px;}}"
+                f"QPushButton:hover{{border-color:{ACCENT}; color:{ACCENT};}}")
+        self._font_dec.clicked.connect(self._decrease_font)
+        self._font_inc.clicked.connect(self._increase_font)
+        row.addWidget(self._font_dec)
+        row.addWidget(self._font_lbl, 1)
+        row.addWidget(self._font_inc)
+        col.addLayout(row)
+
+        def choices(key, options, default):
+            row, group = QHBoxLayout(), []
+            row.setSpacing(10)
+            for name, style in options:
+                btn = QPushButton(name)
+                btn.setCheckable(True)
+                btn.setChecked(self._settings.get(key, default) == name)
+                btn.setCursor(Qt.CursorShape.PointingHandCursor)
+                btn.setFixedHeight(56)
+                btn.setStyleSheet(
+                    f"QPushButton{{{style} padding:0; border:2px solid {BORDER2}; border-radius:10px;}}"
+                    f"QPushButton:hover{{border-color:{TEXT2};}}"
+                    f"QPushButton:checked{{border:3px solid {ACCENT}; font-weight:bold;}}")
+                btn.clicked.connect(
+                    lambda _=False, k=key, n=name, g=group: self._set_option(k, n, g))
+                group.append(btn)
+                row.addWidget(btn)
+            col.addLayout(row)
+
+        heading("BACKGROUND")
+        choices("theme", [(n, f"background:{bg}; color:{fg}; font-size:12px;")
+                          for n, (bg, fg) in self.THEMES.items()], "Black")
+        heading("FONT")
+        choices("family", [
+            ("Serif", f"background:{BG3}; color:{TEXT}; font-size:18px; font-family:{FONT_BODY};"),
+            ("Sans", f"background:{BG3}; color:{TEXT}; font-size:18px; font-family:'Noto Sans';"),
+        ], "Serif")
+        col.addSpacing(18)
+        focus_btn = QPushButton("Focus mode  ·  Esc to exit")
+        focus_btn.setFixedHeight(48)
+        focus_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        focus_btn.setStyleSheet(
+            f"QPushButton{{background:{BG3}; color:{ACCENT}; font-size:13px; padding:0; "
+            f"border:2px solid {ACCENT}; border-radius:10px;}}")
+        focus_btn.clicked.connect(lambda: self._set_focus_mode(True))
+        col.addWidget(focus_btn)
+        from PyQt6.QtGui import QShortcut, QKeySequence
+        self._esc = QShortcut(QKeySequence("Escape"), self)
+        self._esc.setContext(Qt.ShortcutContext.ApplicationShortcut)
+        self._esc.setEnabled(False)
+        self._esc.activated.connect(lambda: self._set_focus_mode(False))
+        self._esc.activatedAmbiguously.connect(lambda: self._set_focus_mode(False))
+        col.addStretch()
+        pop.hide()
+        self._settings_popup = pop
+
+    def _show_settings(self, anchor):
+        if self._settings_popup.isVisible():
+            self._close_settings()
+        else:
+            self._chapter_drawer.hide()
+            self._sidebar.hide()
+            self._settings_popup.show()
+
+    def _close_settings(self):
+        self._settings_popup.hide()
+        self._sidebar.setVisible(self._sidebar_visible)
+
+    def _set_option(self, key, name, group):
+        for btn in group:
+            btn.setChecked(btn.text() == name)
+        self._settings[key] = name
+        _save_reader_settings(self._settings)
+        self._apply_font()
+        self._rerender()
+
+    def _update_progress(self, *_):
+        sbar = self._text.verticalScrollBar()
+        top = sbar.maximum()
+        self._progress.setValue(int(sbar.value() * 1000 / top) if top else 0)
+
+    def eventFilter(self, obj, event):
+        from PyQt6.QtCore import QEvent
+        if (obj is getattr(self, "_chapter_drawer", None)
+                and event.type() == QEvent.Type.Hide and obj.isHidden()):
+            self._chapters_btn.setChecked(False)
+            if not self._focus:
+                self._sidebar.setVisible(self._sidebar_visible)
+        if obj is self._text.viewport():
+            from PyQt6.QtGui import QInputDevice
+            mouse = (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease,
+                     QEvent.Type.MouseButtonDblClick, QEvent.Type.MouseMove)
+            if (event.type() in mouse and event.pointingDevice().type()
+                    == QInputDevice.DeviceType.TouchScreen):
+                if event.type() == QEvent.Type.MouseButtonPress:
+                    cursor = self._text.textCursor()
+                    cursor.clearSelection()
+                    self._text.setTextCursor(cursor)
+                elif event.type() == QEvent.Type.MouseButtonRelease:
+                    if self._settings_popup.isVisible():
+                        self._close_settings()
+                    self._chapter_drawer.hide()
+                return True   # a finger scrolls, it never selects
+            if (event.type() == QEvent.Type.MouseButtonPress
+                    and event.button() == Qt.MouseButton.LeftButton):
+                self._press = (event.globalPosition(),
+                               self._text.verticalScrollBar().value())
+            elif event.type() == QEvent.Type.MouseButtonRelease and self._press:
+                start, scroll = self._press
+                self._press = None
+                moved = (event.globalPosition() - start).manhattanLength()
+                if (moved < 12 and scroll == self._text.verticalScrollBar().value()
+                        and not self._text.textCursor().hasSelection()):
+                    if self._settings_popup.isVisible():
+                        self._close_settings()
+                    self._chapter_drawer.hide()
+        return super().eventFilter(obj, event)
+
+    def _set_focus_mode(self, on: bool):
+        if on == self._focus:
+            return
+        if on:
+            self._close_settings()
+        self._focus = on
+        self._esc.setEnabled(on)
+        self._bar.setVisible(not on)
+        self._nav.setVisible(not on)
+        self._sidebar.setVisible(not on and self._sidebar_visible)
+        if on:
+            self._chapter_drawer.hide()
+            self._chapters_btn.setChecked(False)
+            node = self
+            while node.parentWidget():
+                parent = node.parentWidget()
+                if not isinstance(parent, QStackedWidget):
+                    for other in parent.children():
+                        if (isinstance(other, QWidget) and other is not node
+                                and not other.isWindow() and other.isVisible()):
+                            other.hide()
+                            self._focus_hidden.append(other)
+                node = parent
+        else:
+            for other in self._focus_hidden:
+                other.show()
+            self._focus_hidden = []
+
+    def hideEvent(self, event):
+        self._nav_label.hide()
+        if not event.spontaneous():
+            self._set_focus_mode(False)
+            self._close_settings()
+        super().hideEvent(event)
+
     def _apply_font(self):
+        bg, fg = self._colors()
         self._text.setStyleSheet(
             f"QTextEdit{{"
-            f"  background:{BG}; color:{TEXT}; border:none;"
-            f"  font-family:{FONT_BODY}; font-size:{self._font_size}px; padding:0;"
+            f"  background:{bg}; color:{fg}; border:none;"
+            f"  selection-background-color:#C9A84C; selection-color:#101014;"
+            f"  font-family:{self._family()}; font-size:{self._font_size}px; padding:0;"
             f"}}"
-            f"QScrollBar:vertical{{"
-            f"  background:{BG2}; width:8px; border:none; margin:0;"
-            f"}}"
+            f"QScrollBar:vertical{{background:{bg}; width:8px; border:none; margin:0;}}"
             f"QScrollBar::handle:vertical{{"
-            f"  background:{BORDER2}; border-radius:4px; min-height:40px;"
-            f"}}"
+            f"  background:#77777F; border-radius:4px; min-height:40px;}}"
             f"QScrollBar::handle:vertical:hover{{background:{ACCENT};}}"
             f"QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical{{height:0;}}")
 
@@ -4561,6 +4750,12 @@ class ReaderPanel(QWidget):
 
     def _toggle_sidebar(self):
         """Show/hide the 320-px Sage sidebar."""
+        if self._chapter_drawer.isVisible():
+            self._chapter_drawer.hide()
+            self._sage_toggle_btn.setChecked(True)
+        if self._settings_popup.isVisible():
+            self._close_settings()
+            self._sage_toggle_btn.setChecked(True)
         self._sidebar_visible = self._sage_toggle_btn.isChecked()
         self._sidebar.setVisible(self._sidebar_visible)
 
@@ -4594,21 +4789,43 @@ class ReaderPanel(QWidget):
         QTimer.singleShot(4000, lambda: self._repair_btn.setText("\u2691  Repair"))
 
     def _toggle_chapter_drawer(self):
-        """Show/hide the chapter list drawer."""
         if self._chapter_drawer.isVisible():
             self._chapter_drawer.hide()
-            self._chapters_btn.setChecked(False)
-        else:
-            self._position_drawer()
-            self._chapter_drawer.open()
-            self._chapters_btn.setChecked(True)
+            return
+        self._settings_popup.hide()
+        self._sidebar.hide()
+        self._chapter_drawer.open()
+        self._chapters_btn.setChecked(True)
 
     def _position_drawer(self):
-        """Size and position the drawer above the bottom nav bar."""
-        drawer_h = min(320, self.height() - 100)
-        drawer_w = self.width()
-        self._chapter_drawer.setGeometry(
-            0, self.height() - 52 - drawer_h, drawer_w, drawer_h)
+        pass   # docked in the layout
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._dock_book_title()
+
+    def _dock_book_title(self):
+        page = self.parentWidget()
+        while page is not None and not hasattr(page, "_search_box"):
+            page = page.parentWidget()
+        if page is None:
+            return
+        def find(layout):
+            for k in range(layout.count()):
+                item = layout.itemAt(k)
+                if item.widget() is page._search_box:
+                    return layout
+                if item.layout() and (found := find(item.layout())):
+                    return found
+        row = find(page._search_box.parentWidget().layout())
+        if row is None:
+            return
+        if row.indexOf(self._nav_label) < 0:
+            row.insertWidget(0, self._nav_label, 1)
+            self._nav_label.setStyleSheet(
+                f"color:{ACCENT}; font-size:14px; letter-spacing:3px; "
+                f"background:transparent; border:none;")
+        self._nav_label.show()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -4717,8 +4934,8 @@ class ReaderPanel(QWidget):
         )
         return (
             f"<style>"
-            f"body{{font-family:{FONT_BODY}; font-size:{self._font_size}px; "
-            f"color:{TEXT}; line-height:1.8; margin:40px 60px;}}"
+            f"body{{font-family:{self._family()}; font-size:{self._font_size}px; "
+            f"color:{self._colors()[1]}; line-height:1.8; margin:40px 60px;}}"
             f"p{{margin:0 0 1.1em 0;}}"
             f"</style><body>{body}</body>"
         )
