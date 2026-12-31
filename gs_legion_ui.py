@@ -3905,64 +3905,53 @@ class ReaderSageWorker(QThread):
         )
         term_to_grep = lookup.group(1).strip().rstrip("?.") if lookup else q
 
+        from great_sage_core import _word_pattern, _pick_excerpts, gemini_chat
+        is_local = bool(self.local_paragraphs)
+        position = f"{'page' if is_local else 'chapter'} {self.current_chapter}"
+
         excerpts = ""
-        if self.local_paragraphs:
-            # Local book — grep the in-memory paragraphs directly
-            needle = term_to_grep.lower()
-            hits = [p for p in self.local_paragraphs if needle in p.lower()]
-            if hits:
-                excerpts = "\n\n".join(hits[:40])
-        elif self.current_chapter > 0:
-            try:
+        try:
+            if is_local:
+                pattern = _word_pattern(term_to_grep)
+                hits = [p for p in self.local_paragraphs if pattern.search(p)]
+                excerpts = "\n\n".join(_pick_excerpts(hits, 60_000, 400))
+            elif self.current_chapter > 0:
                 excerpts = _grep_book_for_term(
-                    self.book, term_to_grep, self.current_chapter)
-            except Exception:
-                pass
+                    self.book, term_to_grep, self.current_chapter,
+                    max_excerpts=400, max_chars=60_000)
+        except Exception as e:
+            self.error.emit(f"Search failed: {e}")
+            return
 
         if self._stop:
             return
 
-        is_local = bool(self.local_paragraphs)
-        position = f"page {self.current_chapter}" if is_local else f"chapter {self.current_chapter}"
+        if not excerpts:
+            where = "in this book" if is_local else f"up to {position}"
+            msg = (f"No mention of '{term_to_grep}' found {where}. "
+                   f"Check the spelling, or use Browse to search the web.")
+            self.chunk.emit(msg)
+            self.done.emit(msg)
+            return
 
-        if excerpts:
-            is_who = bool(_re.match(r"who\s+is", q, _re.IGNORECASE))
-            if is_who:
-                prompt = (
-                    f"You are a reading companion for '{self.book}'.\n"
-                    f"The reader is on {position} "
-                    f"and wants to know about '{term_to_grep}'.\n"
-                    f"Using ONLY the excerpts below (no outside knowledge), "
-                    f"write a detailed character dossier: "
-                    f"appearance, personality, role, relationships, notable moments.\n\n"
-                    f"EXCERPTS:\n{excerpts}"
-                )
-            else:
-                prompt = (
-                    f"You are a reading companion for '{self.book}'.\n"
-                    f"The reader is on {position} "
-                    f"and wants to know about '{term_to_grep}'.\n"
-                    f"Using ONLY the excerpts below (no outside knowledge), "
-                    f"write a clear, detailed entry: what it is, why it matters, "
-                    f"how it fits into the story so far.\n\n"
-                    f"EXCERPTS:\n{excerpts}"
-                )
-        else:
-            no_text_msg = (
-                "No matching text was found in this book for that term."
-                if is_local else
-                "No local chapter text was found for this term."
-            )
-            prompt = (
-                f"You are a reading companion for '{self.book}' "
-                f"({position}).\n"
-                f"The reader asks: '{q}'\n\n"
-                f"{no_text_msg} "
-                f"Answer based on general knowledge if the title is well-known, "
-                f"otherwise say the term hasn't appeared yet in the text read."
-            )
-
-        self._stream(mod, prompt)
+        prompt = (
+            f"You are a reading companion for '{self.book}'. The reader is on "
+            f"{position} and wants a refresher on '{term_to_grep}', which they "
+            f"may have forgotten.\n"
+            f"Using ONLY the excerpts below (no outside knowledge), say who or what "
+            f"it is, what happened involving it, and where it was last seen. "
+            f"Mention chapter numbers when the excerpts give them. Be concise. "
+            f"Use plain text without markdown.\n\n"
+            f"EXCERPTS:\n{excerpts}"
+        )
+        text, err = gemini_chat(prompt)
+        if self._stop:
+            return
+        if err:
+            self.error.emit(err)
+            return
+        self.chunk.emit(text)
+        self.done.emit(text)
 
 
 # ── Chapter List Drawer ────────────────────────────────────────────────────────

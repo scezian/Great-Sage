@@ -848,14 +848,61 @@ def _detect_show_genre(title: str, is_anime: bool = False) -> str:
     return "live-action"
 
 # ── Book file search ───────────────────────────────────────────────────────────
+def _word_pattern(term: str):
+    """Whole-word, case-insensitive: 'Lin' must not match 'falling'."""
+    return re.compile(rf"(?<!\w){re.escape(term)}(?!\w)", re.IGNORECASE)
+
+
+def _pick_excerpts(items: list, max_chars: int, max_count: int) -> list:
+    """Keep everything if it fits, else some first mentions and mostly recent ones."""
+    if len(items) <= max_count and sum(map(len, items)) <= max_chars:
+        return items
+    head, used = [], 0
+    for t in items:
+        if used + len(t) > max_chars // 4 or len(head) >= max_count // 4:
+            break
+        head.append(t)
+        used += len(t)
+    tail = []
+    for t in reversed(items[len(head):]):
+        if used + len(t) > max_chars or len(head) + len(tail) >= max_count:
+            break
+        tail.append(t)
+        used += len(t)
+    return head + tail[::-1]
+
+
+def gemini_chat(prompt: str) -> tuple:
+    """Returns (text, error)."""
+    import requests
+    try:
+        with open(os.path.expanduser("~/.config/great_sage/gemini_key")) as fh:
+            key = fh.read().strip()
+    except OSError:
+        key = ""
+    if not key:
+        return None, "No Gemini key. Add it in Settings."
+    try:
+        r = requests.post(
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            headers={"Authorization": f"Bearer {key}"},
+            json={"model": "gemini-3.1-flash-lite", "max_tokens": 4096,
+                  "messages": [{"role": "user", "content": prompt}]},
+            timeout=90)
+        if r.status_code == 429:
+            return None, "Gemini limit reached. Try again later."
+        if r.status_code != 200:
+            return None, f"Gemini error {r.status_code}: {r.text[:200]}"
+        return r.json()["choices"][0]["message"]["content"].strip(), None
+    except Exception as e:
+        return None, str(e)
+
+
 def _grep_book_for_term(book_name: str, term: str, up_to_chapter: int,
-                         max_excerpts: int = 60) -> str:
-    # Match get_book_path() in legion.py: library/{safe_name}/{safe_name}.txt
+                        max_excerpts: int = 60, max_chars: int = 12000) -> str:
     safe = re.sub(r'[^\w\-_\. ]', '_', book_name)
-    library_path = str(SCRIPT_DIR / "library" / safe / f"{safe}.txt")
-    # Legacy fallback candidates for any files stored under old layout
     candidates = [
-        library_path,
+        str(SCRIPT_DIR / "library" / safe / f"{safe}.txt"),
         str(SCRIPT_DIR / f"{book_name}.txt"),
         str(SCRIPT_DIR / f"{safe}.txt"),
     ]
@@ -870,26 +917,18 @@ def _grep_book_for_term(book_name: str, term: str, up_to_chapter: int,
         log.warning("_grep_book_for_term file read failed", path=path, error=str(e))
         return ""
 
-    blocks     = re.split(r"={50,}", content)
-    blocks     = [b.strip() for b in blocks if b.strip()]
-    excerpts   = []
-    total_chars = 0
-    term_lower  = term.lower()
-
-    for block in blocks:
-        hm = re.search(r"chapter\s+(\d+)", block[:150], re.IGNORECASE)
-        if hm and int(hm.group(1)) > up_to_chapter:
-            break
-        for para in [p.strip() for p in block.split("\n\n") if p.strip()]:
-            if term_lower in para.lower() and len(para) > 40:
-                excerpts.append(para)
-                total_chars += len(para)
-                if len(excerpts) >= max_excerpts or total_chars >= 12000:
-                    break
-        if len(excerpts) >= max_excerpts or total_chars >= 12000:
-            break
-
-    return "\n\n---\n\n".join(excerpts)
+    pattern, hits, chapter = _word_pattern(term), [], 0
+    for block in (b.strip() for b in re.split(r"={50,}", content)):
+        head = re.match(r"chapter\s+(\d+)", block, re.IGNORECASE)
+        if head and len(block) < 300:
+            chapter = int(head.group(1))
+            if chapter > up_to_chapter:
+                break
+            continue
+        for para in (p.strip() for p in block.split("\n\n")):
+            if len(para) > 40 and pattern.search(para):
+                hits.append(f"[Chapter {chapter}] {para}" if chapter else para)
+    return "\n\n---\n\n".join(_pick_excerpts(hits, max_chars, max_excerpts))
 
 # ── Workers ────────────────────────────────────────────────────────────────────
 
