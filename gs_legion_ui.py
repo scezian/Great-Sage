@@ -4282,6 +4282,14 @@ class ReaderPanel(QWidget):
         from PyQt6.QtWidgets import QScroller
         QScroller.grabGesture(self._text.viewport(),
                               QScroller.ScrollerGestureType.TouchGesture)
+        from PyQt6.QtWidgets import QScrollerProperties
+        scroller = QScroller.scroller(self._text.viewport())
+        props = scroller.scrollerProperties()
+        for metric in (QScrollerProperties.ScrollMetric.VerticalOvershootPolicy,
+                       QScrollerProperties.ScrollMetric.HorizontalOvershootPolicy):
+            props.setScrollMetric(
+                metric, QScrollerProperties.OvershootPolicy.OvershootAlwaysOff)
+        scroller.setScrollerProperties(props)
         self._focus, self._focus_hidden, self._press = False, [], None
         self._text.viewport().installEventFilter(self)
         sbar = self._text.verticalScrollBar()
@@ -4653,8 +4661,12 @@ class ReaderPanel(QWidget):
                     == QInputDevice.DeviceType.TouchScreen):
                 if event.type() == QEvent.Type.MouseButtonPress:
                     cursor = self._text.textCursor()
-                    cursor.clearSelection()
-                    self._text.setTextCursor(cursor)
+                    if cursor.hasSelection():
+                        sbar = self._text.verticalScrollBar()
+                        pos = sbar.value()
+                        cursor.clearSelection()
+                        self._text.setTextCursor(cursor)
+                        sbar.setValue(pos)
                 elif event.type() == QEvent.Type.MouseButtonRelease:
                     if self._settings_popup.isVisible():
                         self._close_settings()
