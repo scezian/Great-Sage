@@ -4603,6 +4603,10 @@ class ReaderPanel(QWidget):
         self._esc = QShortcut(QKeySequence("Escape"), self)
         self._esc.setContext(Qt.ShortcutContext.ApplicationShortcut)
         self._esc.setEnabled(False)
+        for keys, name in (("Ctrl+Right", "_next_btn"), ("Ctrl+Left", "_prev_btn")):
+            sc = QShortcut(QKeySequence(keys), self)
+            sc.setAutoRepeat(False)   # holding the keys must not skip chapters
+            sc.activated.connect(lambda n=name: getattr(self, n).click())
         self._esc.activated.connect(lambda: self._set_focus_mode(False))
         self._esc.activatedAmbiguously.connect(lambda: self._set_focus_mode(False))
         col.addStretch()
